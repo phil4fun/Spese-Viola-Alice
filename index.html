@@ -268,7 +268,7 @@
     <div class="due">
       <div><label for="s-cat">Categoria</label><select id="s-cat"></select></div>
       <div><label for="s-per">Per</label>
-        <select id="s-per"><option value="entrambe">Entrambe</option><option value="viola">Viola</option><option value="alice">Alice</option></select></div>
+        <select id="s-per"><option value="entrambe">Entrambe</option><option value="viola">Viola</option><option value="alice">Alice</option><option value="filippo">Filippo</option><option value="simona">Simona</option></select></div>
     </div>
     <div id="s-cat-altro-box" class="nascosto">
       <label for="s-cat-altro">Specifica categoria</label>
@@ -373,7 +373,9 @@ import { firebaseConfig } from './firebase-config.js';
 /* ---------- costanti ---------- */
 const NOMI = { filippo: 'Filippo', simona: 'Simona' };
 const ALTRO = (p) => p === 'filippo' ? 'simona' : 'filippo';
-const PER = { entrambe: 'Viola e Alice', viola: 'Viola', alice: 'Alice' };
+const PER = { entrambe: 'Viola e Alice', viola: 'Viola', alice: 'Alice', filippo: 'Filippo', simona: 'Simona' };
+const PER_BAMBINE = ['entrambe', 'viola', 'alice'];
+const perBambine = (m) => !m.per || PER_BAMBINE.includes(m.per);
 const INTESTATARI = { filippo: 'Filippo', simona: 'Simona', viola: 'Viola', alice: 'Alice' };
 // Ordine alfabetico automatico, "Altro" sempre in fondo e compilabile
 const CATEGORIE = Object.fromEntries([
@@ -796,7 +798,7 @@ for (const x of ['s', 'p']){
 
 /* ---------- detraibile 730 ---------- */
 let detrToccato = false; // l'importo detraibile è stato scritto a mano?
-const intestatarioProposto = () => ({ viola: 'viola', alice: 'alice' })[$('#s-per').value] || segmVal($('#s-pagato')) || io;
+const intestatarioProposto = () => ({ viola: 'viola', alice: 'alice', filippo: 'filippo', simona: 'simona' })[$('#s-per').value] || segmVal($('#s-pagato')) || io;
 function syncDetr(){ if ($('#s-detr').checked && !detrToccato) $('#s-detr-imp').value = $('#s-imp').value; }
 function attivaDetr(on){
   $('#s-detr').checked = on;
@@ -1110,20 +1112,25 @@ function datiAnno(anno){
   const spese = movimenti.filter(m => m.tipo === 'spesa' && m.data.startsWith(anno + '-')).sort((a,b) => a.data.localeCompare(b.data));
   const pag = movimenti.filter(m => m.tipo === 'pagamento' && m.data.startsWith(anno + '-'));
   const tot = spese.reduce((s,m) => s + m.importo, 0);
+  // le spese "Per Filippo" / "Per Simona" contano nel saldo ma non nei totali delle bambine
+  const bambine = spese.filter(perBambine);
+  const totBambine = bambine.reduce((s,m) => s + m.importo, 0);
   const pagF = spese.filter(m => m.pagatoDa === 'filippo').reduce((s,m) => s + m.importo, 0);
   const caricoF = spese.reduce((s,m) => s + quotaFCent(m), 0);
-  const somma = (chiave) => { const o = {}; for (const m of spese){ const k = chiave(m); o[k] = (o[k] || 0) + m.importo; } return Object.entries(o).sort((a,b) => b[1] - a[1]); };
-  const mesi = MESI.map((n, i) => [n, spese.filter(m => +m.data.slice(5,7) === i+1).reduce((s,m) => s + m.importo, 0)]);
+  const somma = (chiave) => { const o = {}; for (const m of bambine){ const k = chiave(m); o[k] = (o[k] || 0) + m.importo; } return Object.entries(o).sort((a,b) => b[1] - a[1]); };
+  const mesi = MESI.map((n, i) => [n, bambine.filter(m => +m.data.slice(5,7) === i+1).reduce((s,m) => s + m.importo, 0)]);
   const detr = spese.filter(m => m.detraibile);
   const gruppi730 = ['viola','alice','filippo','simona'].map(k => {
     const voci = detr.filter(m => m.detraibile.intestatario === k);
     return { k, voci, tot: voci.reduce((s,m) => s + m.detraibile.importo, 0) };
   }).filter(g => g.voci.length);
   return {
-    spese, pag, tot, pagF, pagS: tot - pagF, caricoF, caricoS: tot - caricoF,
+    spese, pag, tot, bambine, totBambine, pagF, pagS: tot - pagF, caricoF, caricoS: tot - caricoF,
     pagFS: pag.filter(m => m.da === 'filippo').reduce((s,m) => s + m.importo, 0),
     pagSF: pag.filter(m => m.da === 'simona').reduce((s,m) => s + m.importo, 0),
-    perCat: somma(m => m.categoria), perFiglia: somma(m => PER[m.per] || 'Viola e Alice'), mesi, gruppi730,
+    perCat: somma(m => m.categoria), perFiglia: somma(m => PER[m.per] || 'Viola e Alice'),
+    altre: ['filippo','simona'].map(k => [PER[k], spese.filter(m => m.per === k).reduce((s,m) => s + m.importo, 0)]).filter(x => x[1]),
+    mesi, gruppi730,
     tot730: gruppi730.reduce((s,g) => s + g.tot, 0),
   };
 }
@@ -1137,6 +1144,7 @@ function disegnaRiepilogo(){
   const riga = (t, v, cl='') => `<div class="riga-tot ${cl}"><span>${t}</span><b>${v}</b></div>`;
   $('#r-totali').innerHTML = !d.spese.length ? '<p class="info">Nessuna spesa registrata in questo anno.</p>' :
     riga('Totale spese', euro(d.tot) + ` <span class="info">(${d.spese.length})</span>`, 'grande')
+    + (d.altre.length ? riga('di cui per Viola e Alice', euro(d.totBambine)) + d.altre.map(([n,v]) => riga(`di cui altre spese per ${n}`, euro(v))).join('') : '')
     + riga('<span class="chi filippo">Filippo</span> ha pagato', euro(d.pagF))
     + riga('<span class="chi filippo">Filippo</span> doveva pagare <span class="info">(sua parte)</span>', euro(d.caricoF))
     + riga('<span class="chi simona">Simona</span> ha pagato', euro(d.pagS))
@@ -1145,7 +1153,8 @@ function disegnaRiepilogo(){
     + (d.pag.length ? riga('Pagamenti tra voi', `F→S ${euro(d.pagFS)} · S→F ${euro(d.pagSF)}`) : '');
   const maxCat = d.perCat[0]?.[1] || 0;
   $('#r-cat').innerHTML = d.perCat.length ? barre(d.perCat, maxCat) : '<p class="info">—</p>';
-  $('#r-figlie').innerHTML = d.perFiglia.length ? barre(d.perFiglia, d.perFiglia[0][1]) : '<p class="info">—</p>';
+  $('#r-figlie').innerHTML = (d.perFiglia.length ? barre(d.perFiglia, d.perFiglia[0][1]) : '<p class="info">—</p>')
+    + (d.altre.length ? `<p class="info" style="margin-top:10px">Spese non per le bambine (escluse da questo grafico): ${d.altre.map(([n,v]) => `${n} ${euro(v)}`).join(' · ')}</p>` : '');
   const mesiPieni = d.mesi.filter(([,v]) => v);
   $('#r-mesi').innerHTML = mesiPieni.length ? barre(mesiPieni, Math.max(...mesiPieni.map(x => x[1]))) : '<p class="info">—</p>';
   $('#r-730').innerHTML = !d.gruppi730.length
@@ -1180,6 +1189,7 @@ async function pdfAnno(){
     columnStyles: { 0: { cellWidth: 80, textColor: [111,106,128] }, 1: { fontStyle: 'bold' } },
     body: [
       ['Totale spese', `${euro(d.tot)} (${d.spese.length} spese)`],
+      ...(d.altre.length ? [['di cui per Viola e Alice', euro(d.totBambine)], ...d.altre.map(([n,v]) => ['di cui altre spese per ' + n, euro(v)])] : []),
       ['Filippo ha pagato / doveva pagare', `${euro(d.pagF)} / ${euro(d.caricoF)}`],
       ['Simona ha pagato / doveva pagare', `${euro(d.pagS)} / ${euro(d.caricoS)}`],
       ['Differenza delle spese dell\'anno', diffAnno(d.pagF - d.caricoF)],
@@ -1188,11 +1198,11 @@ async function pdfAnno(){
       ['Totale detraibile (730)', euro(d.tot730)],
     ] });
   let y = titoloSezione(doc, 'Per categoria');
-  doc.autoTable({ ...base, startY: y, head: [['Categoria', 'Totale', '% sul totale']], body: d.perCat.map(([c,v]) => [c, euro(v), (v / d.tot * 100).toFixed(1).replace('.', ',') + '%']) });
-  y = titoloSezione(doc, 'Per figlia');
-  doc.autoTable({ ...base, startY: y, head: [['Per', 'Totale', '% sul totale']], body: d.perFiglia.map(([c,v]) => [c, euro(v), (v / d.tot * 100).toFixed(1).replace('.', ',') + '%']) });
+  doc.autoTable({ ...base, startY: y, head: [['Categoria', 'Totale', '% sul totale']], body: d.perCat.map(([c,v]) => [c, euro(v), (v / (d.totBambine || 1) * 100).toFixed(1).replace('.', ',') + '%']) });
+  y = titoloSezione(doc, 'Per figlia / per chi');
+  doc.autoTable({ ...base, startY: y, head: [['Per', 'Totale', '% sul totale']], body: [...d.perFiglia.map(([c,v]) => [c, euro(v), (v / (d.totBambine || 1) * 100).toFixed(1).replace('.', ',') + '%']), ...d.altre.map(([n,v]) => ['Altre spese per ' + n, euro(v), '—'])] });
   y = titoloSezione(doc, 'Per mese');
-  doc.autoTable({ ...base, startY: y, head: [['Mese', 'Totale']], body: d.mesi.map(([n,v]) => [n, v ? euro(v) : '—']), foot: [['Totale', euro(d.tot)]],
+  doc.autoTable({ ...base, startY: y, head: [['Mese', 'Totale']], body: d.mesi.map(([n,v]) => [n, v ? euro(v) : '—']), foot: [['Totale (Viola e Alice)', euro(d.totBambine)]],
     footStyles: { fillColor: [236,230,251], textColor: [34,29,51] }, showFoot: 'lastPage' });
   y = titoloSezione(doc, 'Elenco spese');
   doc.autoTable({ startY: y, head: [['Data','Descrizione','Categoria','Pagata da','Importo','Quota F','Quota S']],
